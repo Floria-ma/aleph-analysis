@@ -33,7 +33,7 @@ from analysis.systematics import get_weight_variation
 from analysis.systematics import format_systematic_name
 from analysis.external_variables import read_external_variables
 from analysis.external_variables import find_external_files
-from analysis.thrust import add_thrust_variables, theta_difference, jetsMatchdR_for_backtoback_recojet
+from analysis.thrust import add_thrust_variables, theta_difference, jetsMatchdR_for_notbacktoback_recojet
 from plotting.plot import plot
 
 # global pyplot settings
@@ -255,8 +255,8 @@ def make_histograms(datastruct, variables,
                         nselected = len(events[process_key])
                         print(f'Selected {nselected} out of {nbefore} entries.')
 
-                # back-to-back jet matching dR (computed after all selections)
-                events[process_key] = jetsMatchdR_for_backtoback_recojet(events[process_key])
+                # not back-to-back jet matching dR (computed after all selections)
+                events[process_key] = jetsMatchdR_for_notbacktoback_recojet(events[process_key])
 
                 # recalculate regions
                 this_regions = regions
@@ -482,8 +482,8 @@ def make_events(dtypedict,
                     nselected = len(events[dtype][process_key])
                     print(f'Selected {nselected} out of {norig} entries.')
 
-            # back-to-back jet matching dR (computed after all selections)
-            events[dtype][process_key] = jetsMatchdR_for_backtoback_recojet(events[dtype][process_key])
+            # not back-to-back jet matching dR (computed after all selections)
+            events[dtype][process_key] = jetsMatchdR_for_notbacktoback_recojet(events[dtype][process_key])
 
             # recalculate regions
             if regions is not None and recalculate_regions:

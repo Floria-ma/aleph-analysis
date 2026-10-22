@@ -222,12 +222,12 @@ def theta_difference(events):
     return events
 
 
-def jetsMatchdR_for_backtoback_recojet(events, min_open_angle=3.0):
+def jetsMatchdR_for_notbacktoback_recojet(events, min_open_angle=3.0):
     """
     Attach Jets_open_angle (opening angle between the two leading reco jets, rad),
-    Jets_dp (absolute momentum difference | |p1| - |p2| | of the two jets, GeV)
-    and Jets_match_dR_backtoback: Jets_match_dR for events whose jets are
-    back-to-back (opening angle > min_open_angle), None otherwise.
+    Jets_dp (relative momentum difference | |p1| - |p2| | / max(|p1|, |p2|) of the two jets)
+    and Jets_match_dR_notbacktoback: Jets_match_dR for events whose jets are not
+    back-to-back (opening angle < min_open_angle), None otherwise.
     """
     # Pad to 2 jets so events with < 2 jets (before selection) give None
     jets_px = ak.pad_none(events["Jets_px"], 2, axis=1)
@@ -249,25 +249,25 @@ def jetsMatchdR_for_backtoback_recojet(events, min_open_angle=3.0):
 
     # Compute the cosine of the opening angle
     cos_angle = dot_product / (mag_jet1 * mag_jet2)
-    
+   
     # Ensure the cosine value is within valid range [-1, 1] to avoid numerical issues
     cos_angle = np.clip(cos_angle, -1.0, 1.0)
 
     # Compute the opening angle in radians
     opening_angle = np.arccos(cos_angle)
 
-    # Keep the matching dR only for back-to-back events; others become None
+    # Keep the matching dR only for not back-to-back events; others become None
     # (Jets_match_dR is MC-only; for data the field is all None)
-    backtoback = ak.to_numpy(ak.fill_none(opening_angle > min_open_angle, False))
+    notbacktoback = ak.to_numpy(ak.fill_none(opening_angle < min_open_angle, False))
     if "Jets_match_dR" in events.fields:
-        dR = ak.mask(events["Jets_match_dR"], backtoback)
+        dR = ak.mask(events["Jets_match_dR"], notbacktoback)
     else:
         dR = ak.mask(events["Jets_px"], np.zeros(len(events), dtype=bool))
 
     # Add the opening angle to the events
     events = ak.with_field(events, opening_angle, "Jets_open_angle")
-    events = ak.with_field(events, np.abs(mag_jet1 - mag_jet2), "Jets_dp")
-    events = ak.with_field(events, dR, "Jets_match_dR_backtoback")
+    events = ak.with_field(events, np.abs(mag_jet1 - mag_jet2) / np.maximum(mag_jet1, mag_jet2), "Jets_dp")
+    events = ak.with_field(events, dR, "Jets_match_dR_notbacktoback")
 
     return events
  
