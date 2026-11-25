@@ -23,6 +23,7 @@ from analysis.thrust import add_thrust_variables, theta_difference
 import analysis.categorization as categorization_module
 from analysis.categorization import category, compute_epsilons_and_rhos
 from analysis.Rb_fit import build_fixed_rho, build_rb_inputs, run_rb_fit
+from analysis.Rb_fit import make_prefit_asimov_events, PARAMETER_ORDER
 from analysis.Rb_fit import mc_uncertainty_from_results
 from analysis.Rb_fit import print_fit_report, print_mc_uncertainty_report
 from analysis.Rb_wp_optimization import CachedRbArrays, optimize_working_points
@@ -420,6 +421,7 @@ def run_rb_fit_from_events(
     optimize=False,
     label="nominal",
     Rc=0.172,
+    asimov=False,
     **fit_kwargs,
 ):
     rb_inputs, metadata = make_rb_fit_inputs_from_events(
@@ -431,6 +433,21 @@ def run_rb_fit_from_events(
         verbose=verbose,
         optimize=optimize,
     )
+    if asimov:
+        # replace observed bins by the prefit prediction (keeps N_tot), built
+        # from the MC efficiencies of this run and Rb = 0.2158
+        # the fit parameters are initialized from the same point
+        # so the result should be exactly the same as the input values
+        eps = metadata["eps"]
+        asimov_values = {"Rb": 0.2158}
+        for name in PARAMETER_ORDER[1:]:
+            tag, flavor = name[1], name[2]
+            asimov_values[name] = float(eps[flavor][tag])
+        rb_inputs["events"] = make_prefit_asimov_events(
+            rb_inputs["events"], rb_inputs["fixed_e"], rb_inputs["fixed_rho"], Rc=Rc,
+            start_values=asimov_values,
+        )
+        fit_kwargs["start_values"] = asimov_values
     result = run_rb_fit(**rb_inputs, label=label, Rc=Rc, **fit_kwargs)
     return result, rb_inputs, metadata
 
@@ -708,8 +725,17 @@ def run_analysis(args):
         observed_events = sim_events
         observed_weights = sim_weights
         observed_label = "simulation"
+    elif args.observed == "asimov":
+        # N_tot is taken from data if available, otherwise from simulation
+        if data_events is not None:
+            observed_events = data_events
+            observed_weights = None
+        else:
+            observed_events = sim_events
+            observed_weights = sim_weights
+        observed_label = "asimov"
     else:
-        raise ValueError("--observed must be 'data' or 'sim'")
+        raise ValueError("--observed must be 'data', 'sim' or 'asimov'")
 
     wp_optimization = None
     if args.hyperopt_wp:
@@ -771,6 +797,7 @@ def run_analysis(args):
         optimize=args.optimize_wp,
         label=f"nominal_{observed_label}",
         Rc=args.Rc,
+        asimov=args.observed == "asimov",
         do_minos=not args.skip_minos,
     )
 
@@ -859,7 +886,7 @@ def parse_args():
     )
     parser.add_argument("-s", "--sim", required=True, nargs="+")
     parser.add_argument("-d", "--data", default=None, nargs="+")
-    parser.add_argument("--observed", default="data", choices=["data", "sim"])
+    parser.add_argument("--observed", default="asimov", choices=["data", "sim", "asimov"])
     parser.add_argument("--treename", default="events")
     parser.add_argument("--objectselection", default=None, nargs="+")
     parser.add_argument("--eventselection", default=None)
@@ -893,7 +920,7 @@ def parse_args():
                         help="Compute the data/MC hemisphere-correlation systematic on Rb")
     parser.add_argument("--correlation_variables", default=["jet_momentum", "cos_theta_thrust"],
                         nargs="+")
-    parser.add_argument("--correlation_nbins", default=6, type=int)
+    parser.add_argument("--correlation_nbins", default=None, type=int)
     parser.add_argument("--output_json", default=None)
     return parser.parse_args()
 

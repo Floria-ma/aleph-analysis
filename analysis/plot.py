@@ -806,7 +806,7 @@ if __name__=='__main__':
     parser.add_argument('--dolog', default=False, action='store_true')
     parser.add_argument('--correlation_systematic', default=False, action='store_true')
     parser.add_argument('--correlation_variables', default=['jet_momentum', 'cos_theta_thrust','phi_thrust','y3','cos_theta'], nargs='+')
-    parser.add_argument('--correlation_nbins', default=6, type=int)
+    parser.add_argument('--correlation_nbins', default=None, type=int)
     parser.add_argument('--correlation_logy', default=False, action='store_true')
     parser.add_argument('--correlation_xlim', default=[], nargs='+',
         help='per-variable x-axis range overrides, as VARIABLE:XMIN:XMAX '
@@ -1076,6 +1076,7 @@ if __name__=='__main__':
     #  in the same read pass as the default histograms; see extract_correlation_branches)
     if args.correlation_systematic:
         from analysis.correlation_systematics import (
+            compute_correlation_results,
             plot_correlation_raw_histograms,
             plot_variable_distributions_native,
             plot_soft_tag_control_plots,
@@ -1099,62 +1100,44 @@ if __name__=='__main__':
                 varname, xmin, xmax = entry.split(':')
                 correlation_xlim[varname] = (float(xmin), float(xmax))
 
-            common = dict(
+            # single computation pass (derived variables, bins, MC/data
+            # histograms, rho with both data methods), shared by all plots below
+            print('Computing data/MC hemisphere-correlation results...')
+            correlation_results = compute_correlation_results(
+                sim_events, sim_weights, data_events, data_weights,
                 variables=args.correlation_variables,
                 nbins=args.correlation_nbins,
-                outputdir=args.outputdir,
             )
 
             # 1. raw (weighted) same/opposite-tag histograms feeding rho
             print('Plotting data/MC hemisphere-correlation raw histograms...')
             plot_correlation_raw_histograms(
-                sim_events, sim_weights, data_events, data_weights,
+                correlation_results,
+                outputdir=args.outputdir,
                 logy=args.correlation_logy,
                 xlim=correlation_xlim,
                 quantile_bins=args.correlation_quantile_bins,
-                **common,
+                nbins=args.correlation_nbins,
             )
 
             # 2. per-truth-flavor variable distributions (simulation only), with
             #    the analysis bin edges and per-bin counts overlaid
             print('Plotting correlation variable distributions (MC)...')
-            plot_variable_distributions_native(
-                sim_events, sim_weights,
-                variables=args.correlation_variables,
-                nbins=args.correlation_nbins,
-                outputdir=args.outputdir,
-            )
+            plot_variable_distributions_native(correlation_results, outputdir=args.outputdir)
 
             # 3. stacked-MC-vs-data soft-tag control plots (per soft tag), using
             #    the same method-1 norm_factor as the background subtraction
             print('Plotting soft-tag control plots...')
-            plot_soft_tag_control_plots(
-                sim_events, sim_weights, data_events, data_weights,
-                **common,
-            )
+            plot_soft_tag_control_plots(correlation_results, outputdir=args.outputdir)
 
             # 4. same/opposite-hemisphere efficiency curves, MC vs data-driven
             #    (and an MC-only variant)
             print('Plotting correlation efficiency curves...')
-            plot_curves(
-                sim_events, sim_weights, data_events, data_weights,
-                **common,
-            )
-            plot_curves(
-                sim_events, sim_weights, data_events, data_weights,
-                mc_only=True,
-                **common,
-            )
+            plot_curves(correlation_results, outputdir=args.outputdir)
+            plot_curves(correlation_results, outputdir=args.outputdir, mc_only=True)
 
             # 5. aggregate rho-per-tag-pair summary, MC vs data-driven
             #    (and an MC-only variant)
             print('Plotting correlation rho summary...')
-            plot_rho_summary(
-                sim_events, sim_weights, data_events, data_weights,
-                **common,
-            )
-            plot_rho_summary(
-                sim_events, sim_weights, data_events, data_weights,
-                mc_only=True,
-                **common,
-            )
+            plot_rho_summary(correlation_results, outputdir=args.outputdir)
+            plot_rho_summary(correlation_results, outputdir=args.outputdir, mc_only=True)

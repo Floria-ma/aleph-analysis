@@ -1,0 +1,12 @@
+executable = /afs/cern.ch/user/z/zima/aleph-analysis/evaluation/tracking_smearing_stress/condor/stress_inference_job.sh
+arguments = $(strength) $(sample)
+output = /afs/cern.ch/user/z/zima/aleph-analysis/evaluation/tracking_smearing_stress/condor/logs/inference_$(strength)_$(ClusterId)_$(ProcId).out
+error = /afs/cern.ch/user/z/zima/aleph-analysis/evaluation/tracking_smearing_stress/condor/logs/inference_$(strength)_$(ClusterId)_$(ProcId).err
+log = /afs/cern.ch/user/z/zima/aleph-analysis/evaluation/tracking_smearing_stress/condor/logs/inference_$(ClusterId).log
+getenv = False
+transfer_executable = False
+request_cpus = 2
+request_memory = 4000
++JobFlavour = "workday"
+max_retries = 2
+queue strength, sample from /afs/cern.ch/user/z/zima/aleph-analysis/evaluation/tracking_smearing_stress/condor/stress_inference_jobs.txt

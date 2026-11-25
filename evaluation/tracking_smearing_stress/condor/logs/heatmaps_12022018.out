@@ -1,0 +1,101 @@
+AlmaLinux/RockyLinux/RHEL 9 detected
+Setting up the Key4hep software stack release latest-opt from CVMFS
+Use the following command to reproduce the current environment: 
+
+        source /cvmfs/sw.hsf.org/key4hep/setup.sh -r 2026-04-08
+
+If you have any issues, comments or requests, open an issue at https://github.com/key4hep/key4hep-spack/issues
+Tip: A new -d flag can be used to access debug builds, otherwise the default is the optimized build
+host: b9p14p6928.cern.ch
+python: /afs/cern.ch/user/z/zima/venvs/aleph-key4hep/bin/python
+Loaded 1/70 files
+Loaded 2/70 files
+Loaded 3/70 files
+Loaded 4/70 files
+Loaded 5/70 files
+Loaded 6/70 files
+Loaded 7/70 files
+Loaded 8/70 files
+Loaded 9/70 files
+Loaded 10/70 files
+Loaded 11/70 files
+Loaded 12/70 files
+Loaded 13/70 files
+Loaded 14/70 files
+Loaded 15/70 files
+Loaded 16/70 files
+Loaded 17/70 files
+Loaded 18/70 files
+Loaded 19/70 files
+Loaded 20/70 files
+Loaded 21/70 files
+Loaded 22/70 files
+Loaded 23/70 files
+Loaded 24/70 files
+Loaded 25/70 files
+Loaded 26/70 files
+Loaded 27/70 files
+Loaded 28/70 files
+Loaded 29/70 files
+Loaded 30/70 files
+Loaded 31/70 files
+Loaded 32/70 files
+Loaded 33/70 files
+Loaded 34/70 files
+Loaded 35/70 files
+Loaded 36/70 files
+Loaded 37/70 files
+Loaded 38/70 files
+Loaded 39/70 files
+Loaded 40/70 files
+Loaded 41/70 files
+Loaded 42/70 files
+Loaded 43/70 files
+Loaded 44/70 files
+Loaded 45/70 files
+Loaded 46/70 files
+Loaded 47/70 files
+Loaded 48/70 files
+Loaded 49/70 files
+Loaded 50/70 files
+Loaded 51/70 files
+Loaded 52/70 files
+Loaded 53/70 files
+Loaded 54/70 files
+Loaded 55/70 files
+Loaded 56/70 files
+Loaded 57/70 files
+Loaded 58/70 files
+Loaded 59/70 files
+Loaded 60/70 files
+Loaded 61/70 files
+Loaded 62/70 files
+Loaded 63/70 files
+Loaded 64/70 files
+Loaded 65/70 files
+Loaded 66/70 files
+Loaded 67/70 files
+Loaded 68/70 files
+Loaded 69/70 files
+Loaded 70/70 files
+Complete: initial=1080986, baseline=575589, exactly_two=575589
+single
+{'flavor': 'b', 'smearing_strength_percent': 100, 'selected_events': 127055, 'accepted_events_no_uu': 127041, 'uu_events_omitted': 14, 'jets_changing_tag': 1787, 'jet_tag_migration_percent': 0.7032387548699383}
+{'flavor': 'b', 'smearing_strength_percent': 200, 'selected_events': 127055, 'accepted_events_no_uu': 127040, 'uu_events_omitted': 15, 'jets_changing_tag': 3358, 'jet_tag_migration_percent': 1.3214749517925308}
+{'flavor': 'b', 'smearing_strength_percent': 300, 'selected_events': 127055, 'accepted_events_no_uu': 127044, 'uu_events_omitted': 11, 'jets_changing_tag': 4846, 'jet_tag_migration_percent': 1.907048128763134}
+{'flavor': 'c', 'smearing_strength_percent': 100, 'selected_events': 98337, 'accepted_events_no_uu': 98033, 'uu_events_omitted': 304, 'jets_changing_tag': 1831, 'jet_tag_migration_percent': 0.9309822345607451}
+{'flavor': 'c', 'smearing_strength_percent': 200, 'selected_events': 98337, 'accepted_events_no_uu': 98035, 'uu_events_omitted': 302, 'jets_changing_tag': 3417, 'jet_tag_migration_percent': 1.7373928429787362}
+{'flavor': 'c', 'smearing_strength_percent': 300, 'selected_events': 98337, 'accepted_events_no_uu': 98015, 'uu_events_omitted': 322, 'jets_changing_tag': 4943, 'jet_tag_migration_percent': 2.5132961143821757}
+{'flavor': 'uds', 'smearing_strength_percent': 100, 'selected_events': 350197, 'accepted_events_no_uu': 350117, 'uu_events_omitted': 80, 'jets_changing_tag': 1767, 'jet_tag_migration_percent': 0.2522865701305265}
+{'flavor': 'uds', 'smearing_strength_percent': 200, 'selected_events': 350197, 'accepted_events_no_uu': 350121, 'uu_events_omitted': 76, 'jets_changing_tag': 3507, 'jet_tag_migration_percent': 0.5007181672030314}
+{'flavor': 'uds', 'smearing_strength_percent': 300, 'selected_events': 350197, 'accepted_events_no_uu': 350118, 'uu_events_omitted': 79, 'jets_changing_tag': 5053, 'jet_tag_migration_percent': 0.7214510689697513}
+double
+{'flavor': 'b', 'smearing_strength_percent': 100, 'selected_events': 127055, 'tagged_events': 127041, 'untagged_uu_events_omitted': 14, 'events_changing_category': 1783, 'category_migration_percent_all_events': 1.4033292668529378}
+{'flavor': 'b', 'smearing_strength_percent': 200, 'selected_events': 127055, 'tagged_events': 127040, 'untagged_uu_events_omitted': 15, 'events_changing_category': 3336, 'category_migration_percent_all_events': 2.6256345677068986}
+{'flavor': 'b', 'smearing_strength_percent': 300, 'selected_events': 127055, 'tagged_events': 127044, 'untagged_uu_events_omitted': 11, 'events_changing_category': 4801, 'category_migration_percent_all_events': 3.778678525048208}
+{'flavor': 'c', 'smearing_strength_percent': 100, 'selected_events': 98337, 'tagged_events': 98033, 'untagged_uu_events_omitted': 304, 'events_changing_category': 1824, 'category_migration_percent_all_events': 1.8548460904847617}
+{'flavor': 'c', 'smearing_strength_percent': 200, 'selected_events': 98337, 'tagged_events': 98035, 'untagged_uu_events_omitted': 302, 'events_changing_category': 3386, 'category_migration_percent_all_events': 3.4432614377091024}
+{'flavor': 'c', 'smearing_strength_percent': 300, 'selected_events': 98337, 'tagged_events': 98015, 'untagged_uu_events_omitted': 322, 'events_changing_category': 4861, 'category_migration_percent_all_events': 4.943205507591243}
+{'flavor': 'uds', 'smearing_strength_percent': 100, 'selected_events': 350197, 'tagged_events': 350117, 'untagged_uu_events_omitted': 80, 'events_changing_category': 1766, 'category_migration_percent_all_events': 0.5042875867011997}
+{'flavor': 'uds', 'smearing_strength_percent': 200, 'selected_events': 350197, 'tagged_events': 350121, 'untagged_uu_events_omitted': 76, 'events_changing_category': 3495, 'category_migration_percent_all_events': 0.9980096916878215}
+{'flavor': 'uds', 'smearing_strength_percent': 300, 'selected_events': 350197, 'tagged_events': 350118, 'untagged_uu_events_omitted': 79, 'events_changing_category': 5032, 'category_migration_percent_all_events': 1.43690551318258}

@@ -1,0 +1,5 @@
+WARNING: All log messages before absl::InitializeLog() is called are written to STDERR
+E0000 00:00:1792660514.115099     155 descriptor_database.cc:678] File already exists in database: onnx/onnx-ml.proto
+F0000 00:00:1792660514.115266     155 descriptor.cc:2518] Check failed: GeneratedDatabase()->Add(encoded_file_descriptor, size) 
+*** Check failure stack trace: ***
+/afs/cern.ch/user/z/zima/aleph-analysis/evaluation/tracking_smearing_stress/condor/stress_inference_job.sh: line 41:   155 Aborted                 (core dumped) python -u evaluation/inference.py -s "${SAMPLE}" -m "${MODEL}" -p "${PREPROCESS}" -o "${TMP_DIR}" -t "${TREE}" --translation "${TRANSLATION}" --event-batch-size "${EVENT_BATCH_SIZE}" --inference-batch-size "${INFERENCE_BATCH_SIZE}" --onnx-threads "${ONNX_THREADS}" --tracking-variation-card "${CARD}" --tracking-variation "${VARIATION}" --tracking-variation-apply-to mc --tracking-variation-seed "${SEED}"

@@ -1,0 +1,3 @@
+JOB inference /afs/cern.ch/user/z/zima/aleph-analysis/evaluation/tracking_smearing_stress/condor/stress_inference.sub
+JOB heatmaps /afs/cern.ch/user/z/zima/aleph-analysis/evaluation/tracking_smearing_stress/condor/heatmaps.sub
+PARENT inference CHILD heatmaps

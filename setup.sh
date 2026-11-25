@@ -13,5 +13,7 @@ source /cvmfs/sw.hsf.org/key4hep/setup.sh
 aleph_key4hep_venv="${ALEPH_KEY4HEP_VENV:-${HOME}/venvs/aleph-key4hep}"
 if [ -f "${aleph_key4hep_venv}/bin/activate" ]; then
     source "${aleph_key4hep_venv}/bin/activate"
+    # put the venv ahead of Key4hep's PYTHONPATH, so overlay packages take precedence
+    export PYTHONPATH="$(python -c 'import site; print(site.getsitepackages()[0])'):${PYTHONPATH}"
 fi
 unset aleph_key4hep_venv

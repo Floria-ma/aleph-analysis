@@ -1,0 +1,11 @@
+executable = /afs/cern.ch/user/z/zima/aleph-analysis/evaluation/tracking_smearing_stress/condor/heatmaps_job.sh
+arguments = 
+output = /afs/cern.ch/user/z/zima/aleph-analysis/evaluation/tracking_smearing_stress/condor/logs/heatmaps_$(ClusterId).out
+error = /afs/cern.ch/user/z/zima/aleph-analysis/evaluation/tracking_smearing_stress/condor/logs/heatmaps_$(ClusterId).err
+log = /afs/cern.ch/user/z/zima/aleph-analysis/evaluation/tracking_smearing_stress/condor/logs/heatmaps_$(ClusterId).log
+getenv = False
+transfer_executable = False
+request_cpus = 1
+request_memory = 8000
++JobFlavour = "tomorrow"
+queue
