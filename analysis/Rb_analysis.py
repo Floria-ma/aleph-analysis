@@ -28,6 +28,7 @@ from analysis.Rb_fit import mc_uncertainty_from_results
 from analysis.Rb_fit import print_fit_report, print_mc_uncertainty_report
 from analysis.Rb_wp_optimization import CachedRbArrays, optimize_working_points
 from analysis.correlation_systematics import run_correlation_systematic, print_correlation_systematic_report
+from analysis.correlation_systematics import plot_impact_summary
 
 
 RB_REQUIRED_BRANCHES = [
@@ -849,6 +850,8 @@ def run_analysis(args):
         )
         print()
         print_correlation_systematic_report(correlation_systematic)
+        if args.correlation_plotdir is not None:
+            print(f"Wrote {plot_impact_summary(correlation_systematic['impacts'], outputdir=args.correlation_plotdir)}")
 
     if args.output_json is not None:
         output = {
@@ -921,6 +924,8 @@ def parse_args():
     parser.add_argument("--correlation_variables", default=["jet_momentum", "cos_theta_thrust"],
                         nargs="+")
     parser.add_argument("--correlation_nbins", default=None, type=int)
+    parser.add_argument("--correlation_plotdir", default=None,
+                        help="Directory for the rho impact plot (needs --correlation_systematic)")
     parser.add_argument("--output_json", default=None)
     return parser.parse_args()
 

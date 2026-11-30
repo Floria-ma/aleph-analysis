@@ -18,9 +18,11 @@ The soft-tag cuts are independent of the hard-tag working points
 (analysis.categorization._assign_tag_indices); the hard tags (Q/S/L/C/X)
 label the rho pairs.
 
-delta_rho = rho_data(v) - rho_mc(v) (method 1) is propagated to Rb with the fit
-machinery of analysis.Rb_fit: per variable, every fitted rho entry is shifted
-by its delta_rho and the fit is redone once.
+delta_rho = rho_data(v) - rho_mc(v) (method 1) is propagated to Rb as in the
+papers, with impacts: delta_Rb/Rb = sqrt(sum_v (sum_{f,I,J} I_f^{I,J} delta_rho_{f,v}^{I,J})^2),
+where I_f^{I,J} = (dRb/Rb)/drho_f^{I,J} comes from refits with one rho shifted.
+A full refit per variable, with every rho shifted at once, is kept as a
+cross-check.
 """
 
 import itertools
@@ -32,7 +34,7 @@ import awkward as ak
 
 from analysis.categorization import TAG_LABELS, TAG_INDEX, _assign_tag_indices, _weights_for_mask
 from analysis.Rb_fit import TAG_ORDER, FLAVORS, iter_fit_pairs, canonical_category
-from analysis.Rb_fit import build_fixed_rho, run_rb_fit, rb_shift, quadrature
+from analysis.Rb_fit import build_fixed_rho, run_rb_fit, rb_shift, quadrature, get_rb_value
 
 # Soft-tag flavor isolation for the data, as per-jet cuts on the (B, C, UDG)
 # scores; an event enters a soft-tag sample if both jets pass. The samples may
@@ -94,6 +96,19 @@ def _cos_theta_variable(events):
     return mask, selected, tags, v
 
 
+def _cos_theta_thrust_variable(events):
+    """
+    Signed cos(theta_thrust) per hemisphere: the thrust axis oriented into that
+    hemisphere. Jet 0 gets +|cos| if it points forward (pz >= 0), else -|cos|;
+    jet 1, in the opposite thrust hemisphere, gets the opposite sign.
+    """
+    mask = _two_jet_mask(events, extra_fields=("Jets_pt", "Jets_pz"))
+    selected, tags = _hemisphere_tags(events, mask)
+    abs_cos = np.abs(ak.to_numpy(selected["Event_costhrust"]))
+    v0 = np.where(_per_jet(selected, "Jets_pz")[:, 0] >= 0, abs_cos, -abs_cos)
+    return mask, selected, tags, np.stack([v0, -v0], axis=1)
+
+
 def _event_level_variable(compute):
     """Variable builder for an event-level quantity, duplicated to both hemispheres."""
     def variable(events):
@@ -106,15 +121,16 @@ def _event_level_variable(compute):
 
 VARIABLES = {
     "jet_momentum": _jet_momentum_variable,
-    "cos_theta_thrust": _event_level_variable(
-        lambda s: np.abs(ak.to_numpy(s["Event_costhrust"]))),
+    "cos_theta_thrust": _cos_theta_thrust_variable,
     "phi_thrust": _event_level_variable(
         lambda s: ak.to_numpy(s["Event_thrust_phi"])),
     "y3": _event_level_variable(
         lambda s: ak.to_numpy(s["Event_dmerge2"] / np.square(91.2))),
     "cos_theta": _cos_theta_variable,
 }
-DEFAULT_VARIABLES = tuple(VARIABLES)
+# cos_theta (per jet) is left out: in two-jet events it duplicates cos_theta_thrust,
+# so adding both in quadrature would double-count the polar-angle effect.
+DEFAULT_VARIABLES = tuple(v for v in VARIABLES if v != "cos_theta")
 
 # Per-variable binning, matching correlation_uncertainty.VARIABLES. Only
 # jet_momentum (no hard upper cut) ignores the outer 1% tails when placing the
@@ -129,7 +145,7 @@ BIN_CONFIG = {
 
 AXIS_TITLES = {
     "jet_momentum": ("jet momentum", "GeV"),
-    "cos_theta_thrust": (r"$|\cos\theta_{\mathrm{thrust}}|$", None),
+    "cos_theta_thrust": (r"$\cos\theta_{\mathrm{thrust}}$", None),
     "phi_thrust": (r"$\phi_{\mathrm{thrust}}$", "rad"),
     "y3": (r"$y_3$", None),
     "cos_theta": (r"$\cos\theta$", None),
@@ -470,6 +486,32 @@ def compute_correlation_results(
     return results
 
 
+def compute_rho_impacts(nominal_result, rb_inputs, Rc=0.172, step=0.01):
+    """
+    Impact of each fitted rho entry on Rb, I_f^{I,J} = (dRb/Rb) / drho_f^{I,J}
+    (mutually-exclusive-tags paper, Section 6.3): one refit per entry of
+    rb_inputs["fixed_rho"], with only that entry shifted by +step.
+    Returns {flavor: {pair: impact}}.
+    """
+    rb_nominal = get_rb_value(nominal_result)
+    impacts = {}
+    for key in rb_inputs["fixed_rho"]:
+        flavor, tag1, tag2 = key
+        varied = dict(rb_inputs["fixed_rho"])
+        varied[key] += step
+        result = run_rb_fit(
+            events=rb_inputs["events"],
+            fixed_e=rb_inputs["fixed_e"],
+            fixed_rho=varied,
+            label=f"rho_impact_{flavor}_{tag1}{tag2}",
+            Rc=Rc,
+            do_minos=False,
+        )
+        impacts.setdefault(flavor, {})[canonical_category(tag1, tag2)] = (
+            rb_shift(nominal_result, result) / rb_nominal / step)
+    return impacts
+
+
 def run_correlation_systematic(
     nominal_result,
     rb_inputs,
@@ -485,12 +527,15 @@ def run_correlation_systematic(
     correlation_results=None,
 ):
     """
-    Data/MC hemisphere-correlation systematic on Rb.
+    Data/MC hemisphere-correlation systematic on Rb, from the method-1 delta_rho.
 
-    Per variable, all fitted rho entries are shifted by their method-1
-    delta_rho at once and the fit is redone (instead of ALEPH's linear
-    impact-times-delta approximation); the delta_Rb values are combined in
-    quadrature. The method-2 results are returned alongside as a cross-check.
+    Main result, as in the ALEPH papers: impacts I_f^{I,J} = (dRb/Rb) / drho_f^{I,J}
+    (compute_rho_impacts), then per variable delta_Rb = Rb * sum_{f,I,J} I * delta_rho,
+    combined in quadrature over variables.
+
+    Cross-check: per variable, all rho entries are shifted by their delta_rho at
+    once and the fit is redone; the two agree where the fit is linear in rho.
+    The method-2 delta_rho is returned alongside but not propagated.
 
     correlation_results: optional output of compute_correlation_results to
     reuse (e.g. shared with the plotters); computed here if None.
@@ -502,7 +547,26 @@ def run_correlation_systematic(
             variables=variables, nbins=nbins,
         )
 
-    delta_rb_by_variable = {}
+    rb_nominal = get_rb_value(nominal_result)
+    impacts = compute_rho_impacts(nominal_result, rb_inputs, Rc=Rc)
+
+    # impact method: per-entry contributions Rb * I * delta_rho, summed linearly per variable
+    contributions_by_variable = {}
+    for variable, entry in correlation_results.items():
+        contributions_by_variable[variable] = {
+            f: {pair: rb_nominal * impacts[f][pair] * delta
+                for pair, delta in pairs.items()
+                if delta is not None and nominal_rho[f].get(pair) is not None
+                and pair in impacts.get(f, {})}
+            for f, pairs in entry["delta_rho"].items()
+        }
+    delta_rb_by_variable = {
+        variable: float(sum(sum(c.values()) for c in contributions.values()))
+        for variable, contributions in contributions_by_variable.items()
+    }
+
+    # cross-check: full refit with every delta_rho applied at once
+    delta_rb_refit_by_variable = {}
     for variable, entry in correlation_results.items():
         varied_rho = {f: dict(pairs) for f, pairs in nominal_rho.items()}
         for f, pairs in entry["delta_rho"].items():
@@ -519,7 +583,7 @@ def run_correlation_systematic(
             Rc=Rc,
             do_minos=do_minos,
         )
-        delta_rb_by_variable[variable] = rb_shift(nominal_result, result)
+        delta_rb_refit_by_variable[variable] = rb_shift(nominal_result, result)
 
     def _per_variable(key):
         return {k: v[key] for k, v in correlation_results.items()}
@@ -527,6 +591,10 @@ def run_correlation_systematic(
     return {
         "total": quadrature(delta_rb_by_variable.values()),
         "delta_rb_by_variable": delta_rb_by_variable,
+        "delta_rb_contributions_by_variable": contributions_by_variable,
+        "impacts": impacts,
+        "total_refit": quadrature(delta_rb_refit_by_variable.values()),
+        "delta_rb_refit_by_variable": delta_rb_refit_by_variable,
         "delta_rho_by_variable": _per_variable("delta_rho"),
         "rho_mc_by_variable": _per_variable("rho_mc"),
         "rho_data_by_variable": _per_variable("rho_data"),
@@ -541,11 +609,22 @@ def run_correlation_systematic(
     }
 
 
-def print_correlation_systematic_report(correlation_systematic):
+def print_correlation_systematic_report(correlation_systematic, n_top=3):
+    """Per variable: impact-method and refit delta_Rb, plus the largest pair contributions."""
+    cs = correlation_systematic
     print("=== Data/MC hemisphere-correlation systematic on Rb ===")
-    for variable, delta_rb in correlation_systematic["delta_rb_by_variable"].items():
-        print(f"  {variable}: delta_Rb = {delta_rb:.8g}")
-    print(f"  total (quadrature) = {correlation_systematic['total']:.8g}")
+    print(f"  {'variable':<18}{'impact method':>16}{'refit':>16}")
+    for variable, delta_rb in cs["delta_rb_by_variable"].items():
+        print(f"  {variable:<18}{delta_rb:>16.6g}{cs['delta_rb_refit_by_variable'][variable]:>16.6g}")
+        contributions = sorted(
+            ((f, pair, c) for f, pairs in cs["delta_rb_contributions_by_variable"][variable].items()
+             for pair, c in pairs.items()),
+            key=lambda item: -abs(item[2]))
+        for f, pair, c in contributions[:n_top]:
+            print(f"      {f} {pair}: I = {cs['impacts'][f][pair]:+.4g}, "
+                  f"delta_rho = {cs['delta_rho_by_variable'][variable][f][pair]:+.4g}, "
+                  f"delta_Rb = {c:+.4g}")
+    print(f"  {'total (quadrature)':<18}{cs['total']:>16.6g}{cs['total_refit']:>16.6g}")
 
 
 # ---------------------------------------------------------------------------
@@ -878,6 +957,20 @@ def plot_curves(
     return figpaths
 
 
+def _rho_summary_pairs():
+    """
+    Bar labels and canonical_category keys of the rho-summary x-axis, in the
+    reference order and labelling (see RHO_SUMMARY_*).
+    """
+    pair_labels = []
+    pair_keys = []
+    for tagI, tagJ in itertools.combinations_with_replacement(RHO_SUMMARY_ENUM_ORDER, 2):
+        a, b = sorted((tagI, tagJ), key=lambda t: RHO_SUMMARY_LABEL_RANK[t])
+        pair_labels.append(f"{a}{b}")
+        pair_keys.append(canonical_category(tagI, tagJ))
+    return pair_labels, pair_keys
+
+
 def plot_rho_summary(
     correlation_results,
     outputdir=".",
@@ -893,15 +986,7 @@ def plot_rho_summary(
     import matplotlib.pyplot as plt
 
     os.makedirs(outputdir, exist_ok=True)
-
-    # bars in the reference order and labels (see RHO_SUMMARY_*); the rho dicts
-    # are keyed by canonical_category
-    pair_labels = []
-    pair_keys = []
-    for tagI, tagJ in itertools.combinations_with_replacement(RHO_SUMMARY_ENUM_ORDER, 2):
-        a, b = sorted((tagI, tagJ), key=lambda t: RHO_SUMMARY_LABEL_RANK[t])
-        pair_labels.append(f"{a}{b}")
-        pair_keys.append(canonical_category(tagI, tagJ))
+    pair_labels, pair_keys = _rho_summary_pairs()
 
     figpaths = {}
     for variable, entry in correlation_results.items():
@@ -938,3 +1023,32 @@ def plot_rho_summary(
         figname = f"rho_summary_mc_{variable}.png" if mc_only else f"rho_summary_{variable}.png"
         figpaths[variable] = _save_figure(fig, os.path.join(outputdir, figname), bbox_inches="tight")
     return figpaths
+
+
+def plot_impact_summary(impacts, outputdir="."):
+    """
+    Impact I_f^{I,J} = (dRb/Rb) / drho_f^{I,J} of each fitted rho on Rb, one
+    panel per flavor with the same tag-pair axis as plot_rho_summary.
+    impacts: run_correlation_systematic(...)["impacts"] (or compute_rho_impacts).
+    Pairs without an impact are drawn as zero. Saves
+    <outputdir>/rho_impact_summary.{png,pdf} and returns the png path.
+    """
+    import matplotlib.pyplot as plt
+
+    os.makedirs(outputdir, exist_ok=True)
+    pair_labels, pair_keys = _rho_summary_pairs()
+    x = np.arange(len(pair_keys))
+
+    fig, axs = plt.subplots(nrows=len(FLAVOR_ORDER), ncols=1,
+                            figsize=(10, 3 * len(FLAVOR_ORDER)), squeeze=False)
+    for row_idx, flavor in enumerate(FLAVOR_ORDER):
+        ax = axs[row_idx, 0]
+        vals = [(impacts.get(flavor, {}).get(k) or 0.0) for k in pair_keys]
+        ax.bar(x, vals, width=0.8, color="grey", label="impact")
+        ax.axhline(y=0, color="black", linewidth=0.8)
+        ax.set_xticks(x, labels=pair_labels, rotation=90, fontsize=8)
+        ax.set_ylabel(f"{flavor}\nimpact", fontsize=11)
+
+    fig.suptitle(r"Impact on $R_b$ per tag pair, $I = (\Delta R_b/R_b)\,/\,\Delta\rho$", fontsize=14)
+    fig.tight_layout()
+    return _save_figure(fig, os.path.join(outputdir, "rho_impact_summary.png"), bbox_inches="tight")

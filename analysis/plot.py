@@ -805,12 +805,12 @@ if __name__=='__main__':
     parser.add_argument('--shapes', default=False, action='store_true')
     parser.add_argument('--dolog', default=False, action='store_true')
     parser.add_argument('--correlation_systematic', default=False, action='store_true')
-    parser.add_argument('--correlation_variables', default=['jet_momentum', 'cos_theta_thrust','phi_thrust','y3','cos_theta'], nargs='+')
+    parser.add_argument('--correlation_variables', default=['jet_momentum', 'cos_theta_thrust','phi_thrust','y3'], nargs='+')
     parser.add_argument('--correlation_nbins', default=None, type=int)
     parser.add_argument('--correlation_logy', default=False, action='store_true')
     parser.add_argument('--correlation_xlim', default=[], nargs='+',
         help='per-variable x-axis range overrides, as VARIABLE:XMIN:XMAX '
-             '(e.g. --correlation_xlim jet_momentum:0:50 cos_theta_thrust:0:1)')
+             '(e.g. --correlation_xlim jet_momentum:0:50 cos_theta_thrust:-0.65:0.65)')
     parser.add_argument('--correlation_quantile_bins', default=False, action='store_true',
     help='use quantile (equal-population) bins for the raw correlation histograms '
          'instead of the default equal-width bins')
