@@ -25,6 +25,7 @@ from analysis.categorization import category, compute_epsilons_and_rhos
 from analysis.Rb_fit import build_fixed_rho, build_rb_inputs, run_rb_fit
 from analysis.Rb_fit import make_prefit_asimov_events, PARAMETER_ORDER
 from analysis.Rb_fit import mc_uncertainty_from_results
+from analysis.Rb_fit import canonical_category, make_fixed_e_variation, run_variations
 from analysis.Rb_fit import print_fit_report, print_mc_uncertainty_report
 from analysis.Rb_wp_optimization import CachedRbArrays, optimize_working_points
 from analysis.correlation_systematics import run_correlation_systematic, print_correlation_systematic_report
@@ -522,6 +523,58 @@ def run_rb_mc_uncertainty_from_metadata(
     return mc_uncertainty, efficiency_results, rho_results
 
 
+def run_tracking_systematic(nominal_result, rb_inputs, tracking_json, strength="100",
+                            Rc=0.172, **fit_kwargs):
+    """
+    Tracking-smearing systematic: shift one fixed input at a time by the shift
+    measured in the tracking stress test, refit, and add the delta Rb values in
+    quadrature. Efficiencies in fixed_e (eQx, eQc; the others are floated in the
+    fit) get the relative shift, each fixed rho gets the absolute shift.
+    """
+    with open(tracking_json, "r") as handle:
+        content = json.load(handle)
+    shifts = content["shifts"][str(strength)]
+    rho_shifts = content["rho_shifts"][str(strength)]
+    fixed_e, fixed_rho = rb_inputs["fixed_e"], rb_inputs["fixed_rho"]
+
+    efficiency_variations = []
+    for key, value in fixed_e.items():
+        rel = shifts[key[2]][key[1]]["relative_shift"]
+        efficiency_variations.append((
+            f"{key}_tracking_{strength}pct",
+            make_fixed_e_variation(fixed_e, key, value * (1.0 + rel)),
+            fixed_rho,
+        ))
+
+    rho_variations = []
+    for (flavor, tag1, tag2), value in fixed_rho.items():
+        pair = canonical_category(tag1, tag2)
+        delta = rho_shifts[flavor][pair]["absolute_shift"]
+        if delta is None:
+            continue
+        varied_fixed_rho = dict(fixed_rho)
+        varied_fixed_rho[(flavor, tag1, tag2)] = value + delta
+        rho_variations.append((f"rho_{flavor}_{pair}_tracking_{strength}pct", fixed_e, varied_fixed_rho))
+
+    tracking = mc_uncertainty_from_results(
+        nominal_result,
+        efficiency_results=run_variations(efficiency_variations, rb_inputs["events"], Rc=Rc, **fit_kwargs),
+        rho_results=run_variations(rho_variations, rb_inputs["events"], Rc=Rc, **fit_kwargs),
+        mode="all",
+    )
+    tracking["strength_percent"] = str(strength)
+    return tracking
+
+
+def print_tracking_systematic_report(tracking):
+    print(f"=== Tracking-smearing uncertainty on Rb ({tracking['strength_percent']}%) ===")
+    for row in tracking["efficiency_contributions"] + tracking["rho_contributions"]:
+        print(f"{row['variation']:<32s} delta Rb = {row['delta_Rb']:+.8g}")
+    print(f"efficiency = {tracking['efficiency']:.8g}")
+    print(f"rho        = {tracking['rho']:.8g}")
+    print(f"total      = {tracking['total']:.8g}")
+
+
 def serialize_wp_optimization(best_result, n_trials):
     if best_result is None:
         return {
@@ -853,6 +906,19 @@ def run_analysis(args):
         if args.correlation_plotdir is not None:
             print(f"Wrote {plot_impact_summary(correlation_systematic['impacts'], outputdir=args.correlation_plotdir)}")
 
+    tracking_systematic = None
+    if args.tracking_variation_json is not None:
+        tracking_systematic = run_tracking_systematic(
+            nominal_result,
+            rb_inputs,
+            args.tracking_variation_json,
+            strength=args.tracking_variation_strength,
+            Rc=args.Rc,
+            do_minos=not args.skip_minos_for_variations,
+        )
+        print()
+        print_tracking_systematic_report(tracking_systematic)
+
     if args.output_json is not None:
         output = {
             "nominal": nominal_result.as_dict(include_minuit=False),
@@ -862,6 +928,7 @@ def run_analysis(args):
             "mc_uncertainty": mc_uncertainty,
             "wp_optimization": wp_optimization,
             "correlation_systematic": correlation_systematic,
+            "tracking_systematic": tracking_systematic,
         }
         with open(args.output_json, "w") as handle:
             json.dump(output, handle, indent=2)
@@ -876,6 +943,7 @@ def run_analysis(args):
         "rho_results": rho_results,
         "wp_optimization": wp_optimization,
         "correlation_systematic": correlation_systematic,
+        "tracking_systematic": tracking_systematic,
         "sim_events": sim_events,
         "sim_weights": sim_weights,
         "data_events": data_events,
@@ -926,6 +994,10 @@ def parse_args():
     parser.add_argument("--correlation_nbins", default=None, type=int)
     parser.add_argument("--correlation_plotdir", default=None,
                         help="Directory for the rho impact plot (needs --correlation_systematic)")
+    parser.add_argument("--tracking_variation_json", default=None,
+                        help="tracking_efficiency_shifts.json from tracking_smearing_stress/analyze_efficiencies.py")
+    parser.add_argument("--tracking_variation_strength", default="100",
+                        help="Smearing strength [%%] to use from the tracking JSON")
     parser.add_argument("--output_json", default=None)
     return parser.parse_args()
 

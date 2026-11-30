@@ -50,9 +50,12 @@ python analyze_efficiencies.py \
   --mc-dir /path/to/eventlevel/mc \
   --nominal-score-dir /path/to/output_scores_model_20260305_withnewks_standardized \
   --stress-score-dir /path/to/tracking_stress_scores \
-  --thrust-script ./thrust.py \
   --output-dir /path/to/tracking_stress_results
 ```
+
+Thrust, the jet/event selections (`analysis/selections/*.json`, override with
+`--objectselection` / `--eventselection`), the tag definitions and the efficiency
+and rho calculation are all taken from `analysis/`, so they follow the Rb analysis.
 
 Use `--limit-files 5` for a short test. To create the heatmaps later, add
 `--make-heatmaps` to the command.
@@ -65,6 +68,8 @@ Use `--limit-files 5` for a short test. To create the heatmaps later, add
 - `double_tag_migration_stress_scan.csv`: events that changed tag pair
 - `selection_audit_by_file.csv`: event counts after each selection step
 - `smearing_parameter_values.csv`: tracking parameters used in each variation
+- `tracking_efficiency_shifts.json`: efficiency (relative) and rho (absolute)
+  shifts per strength; input to `analysis/Rb_analysis.py --tracking_variation_json`
 - `full_sample_migration_vs_smearing_strength.png`: migration summary
 
 ## Tag definitions

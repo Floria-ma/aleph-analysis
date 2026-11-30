@@ -1,8 +1,9 @@
 """Calculate tracking-smearing efficiency and migration changes."""
 import argparse
 import csv
-import importlib.util
+import json
 import pickle
+import sys
 from pathlib import Path
 
 import awkward as ak
@@ -12,7 +13,15 @@ import matplotlib.pyplot as plt
 import numpy as np
 import uproot
 
-import tracking_categories as cat
+REPO_DIR = Path(__file__).resolve().parents[2]
+sys.path.append(str(REPO_DIR))
+
+from analysis.categorization import (
+    TAG_INDEX, _assign_tag_indices, _pair_labels, _pair_lookup, compute_epsilons_and_rhos,
+)
+from analysis.eventselection import get_selection_mask, get_variable_names, load_eventselection
+from analysis.objectselection import apply_objectselection, load_objectselection
+from analysis.thrust import add_thrust_variables
 
 
 OUT = None
@@ -20,6 +29,7 @@ SAMPLE_LABEL = "full-sample"
 STRENGTHS = [0, 100, 200, 300]
 DISPLAY_STRENGTHS = [100, 200, 300]
 TAGS = ["Q", "S", "L", "C", "X"]
+FLAVOR_LABELS = {"b": "b", "c": "c", "x": "uds"}
 SMEARING_PARAMETERS = {
     0: {"label": "Nominal", "sip2d_scale": 1.0, "sip2d_core": 0.0, "sip2d_tail_fraction": 0.0, "sip2d_tail_width": 0.0,
         "sip3d_scale": 1.0, "sip3d_core": 0.0, "sip3d_tail_fraction": 0.0, "sip3d_tail_width": 0.0,
@@ -89,25 +99,12 @@ def find_score_file(directory, index):
     raise ValueError(f"Multiple score files match output_qqb_{index}.pkl in {directory}")
 
 
-def apply_jet_mask(events, mask):
-    for field in events.fields:
-        if field.startswith("Jets_") or field.startswith("JetsConstituents_"):
-            events = ak.with_field(events, events[field][mask], field)
-    return events
+def read_selected_arrays(args):
+    """Apply the Rb object/event selections (analysis/selections) and keep 2-jet events."""
+    objectselection = load_objectselection(args.objectselection)
+    eventselection = load_eventselection(args.eventselection, nexpect=1)
+    eventselection = list(eventselection.values())[0]
 
-
-def load_thrust_module(path):
-    spec = importlib.util.spec_from_file_location("tracking_bundle_thrust", path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"Could not load thrust module from {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    if not hasattr(module, "add_thrust_variables"):
-        raise AttributeError(f"{path} does not define add_thrust_variables(events)")
-    return module
-
-
-def read_selected_arrays(args, thrust_module):
     pieces = {strength: {"B": [], "C": []} for strength in STRENGTHS}
     gen_pieces = []
     audits = []
@@ -116,11 +113,10 @@ def read_selected_arrays(args, thrust_module):
         root_files = root_files[:args.limit_files]
     if not root_files:
         raise FileNotFoundError(f"No output_qqb_*.root files found in {args.mc_dir}")
-    branches = [
-        "recoEventType", "genEventType", "Event_dmerge2", "Jets_pt", "Jets_pz",
-        "Jets_theta", "Jets_nChargedHad", "JetsConstituents_px",
-        "JetsConstituents_py", "JetsConstituents_pz",
-    ]
+    branches = sorted(set(
+        get_variable_names(objectselection[0]) + get_variable_names(eventselection)
+        + ["genEventType", "JetsConstituents_px", "JetsConstituents_py", "JetsConstituents_pz"]
+    ) - {"Event_costhrust"})
     for number, root_path in enumerate(root_files, 1):
         index = file_index(root_path)
         score_paths = {0: find_score_file(args.nominal_score_dir, index)}
@@ -134,32 +130,20 @@ def read_selected_arrays(args, thrust_module):
         with uproot.open(root_path) as handle:
             events = handle[args.tree].arrays(branches)
         initial = len(events)
-        events = thrust_module.add_thrust_variables(events)
+        events = add_thrust_variables(events)
         for strength, score_path in score_paths.items():
             scores = read_pickle(score_path)
             for short in ["B", "C"]:
                 values = scores[f"Jets_score_is{short}"]
                 if not ak.all(ak.num(values) == ak.num(events.Jets_pt)):
                     raise ValueError(f"Score alignment mismatch: {score_path}")
+                # Jets_* name so the object selection is applied to the scores too
                 events = ak.with_field(events, values, f"Jets_{strength}_{short}")
-        jet_mask = ak.fill_none(
-            (np.hypot(events.Jets_pt, events.Jets_pz) > 10)
-            & (abs(np.cos(events.Jets_theta)) < 0.65),
-            False,
-        )
-        events = apply_jet_mask(events, jet_mask)
-        event_mask = (
-            ak.any(events.recoEventType == 16, axis=1)
-            & (events.Event_dmerge2 / 91.2**2 < 0.13)
-            & (abs(events.Event_costhrust) < 0.65)
-            & (ak.sum(events.Jets_nChargedHad, axis=1) >= 5)
-            & (ak.num(events.Jets_pt) >= 2)
-        )
-        events = events[ak.fill_none(event_mask, False)]
+        events = apply_objectselection(events, *objectselection)
+        events = events[get_selection_mask(events, eventselection)]
         baseline = len(events)
         events = events[ak.num(events.Jets_pt) == 2]
-        gen = ak.to_numpy(events.genEventType)
-        gen_pieces.append(gen)
+        gen_pieces.append(ak.to_numpy(events.genEventType))
         for strength in STRENGTHS:
             pieces[strength]["B"].append(ak.to_numpy(events[f"Jets_{strength}_B"]))
             pieces[strength]["C"].append(ak.to_numpy(events[f"Jets_{strength}_C"]))
@@ -178,89 +162,82 @@ def read_selected_arrays(args, thrust_module):
     return arrays, audits
 
 
-def calculate_single(arrays):
+def efficiency_tables(arrays):
+    """Efficiencies, pair probabilities and rhos per strength, as in the Rb analysis."""
+    tables = {}
+    for strength in STRENGTHS:
+        b_score, c_score = arrays[strength]
+        events = ak.Array({
+            "Jets_score_isB": b_score, "Jets_score_isC": c_score, "genEventType": arrays["gen"],
+        })
+        eps, pair_prob, rho, counts, *_ = compute_epsilons_and_rhos(
+            events, n_bootstrap=0, verbose=False, optimize=False,
+        )
+        tables[strength] = {"eps": eps, "pair_prob": pair_prob, "rho": rho, "counts": counts}
+    return tables
+
+
+def flavor_masks(gen):
+    return {"b": gen == 5, "c": gen == 4, "x": (gen != 5) & (gen != 4)}
+
+
+def calculate_single(arrays, tables):
     rows, migrations = [], []
     tags_by_strength = {
-        strength: cat.assign_tags(*arrays[strength]) for strength in STRENGTHS
+        strength: _assign_tag_indices(*arrays[strength]) for strength in STRENGTHS
     }
-    masks = {
-        "b": arrays["gen"] == 5,
-        "c": arrays["gen"] == 4,
-        "uds": (arrays["gen"] != 5) & (arrays["gen"] != 4),
-    }
-    for flavor, mask in masks.items():
+    nominal = tables[0]
+    for flavor, mask in flavor_masks(arrays["gen"]).items():
         nominal_tags = tags_by_strength[0][mask]
-        nominal_valid = ~np.all(nominal_tags == cat.TAG_INDEX["U"], axis=1)
-        nominal_denominator = 2 * int(np.sum(nominal_valid))
-        nominal_counts = {
-            tag: int(np.sum(nominal_tags[nominal_valid] == cat.TAG_INDEX[tag])) for tag in TAGS
-        }
-        nominal_efficiencies = {
-            tag: count / nominal_denominator for tag, count in nominal_counts.items()
-        }
         for strength in STRENGTHS:
+            table = tables[strength]
             tags = tags_by_strength[strength][mask]
-            valid = ~np.all(tags == cat.TAG_INDEX["U"], axis=1)
-            denominator = 2 * int(np.sum(valid))
+            accepted = int(table["counts"]["n_events"][flavor])
             migrations.append({
-                "flavor": flavor,
+                "flavor": FLAVOR_LABELS[flavor],
                 "smearing_strength_percent": strength,
                 "selected_events": len(tags),
-                "accepted_events_no_uu": int(np.sum(valid)),
-                "uu_events_omitted": int(np.sum(~valid)),
+                "accepted_events_no_uu": accepted,
+                "uu_events_omitted": len(tags) - accepted,
                 "jets_changing_tag": int(np.sum(tags != nominal_tags)),
                 "jet_tag_migration_percent": 100.0 * float(np.mean(tags != nominal_tags)),
             })
             for tag in TAGS:
-                count = int(np.sum(tags[valid] == cat.TAG_INDEX[tag]))
-                efficiency = count / denominator
-                nominal = nominal_efficiencies[tag]
+                efficiency = table["eps"][flavor][tag]
+                nominal_efficiency = nominal["eps"][flavor][tag]
                 rows.append({
-                    "flavor": flavor,
+                    "flavor": FLAVOR_LABELS[flavor],
                     "tag": tag,
                     "smearing_strength_percent": strength,
-                    "tagged_jet_count": count,
-                    "jet_denominator_no_uu": denominator,
+                    "tagged_jet_count": int(table["counts"]["jet_tag_counts"][flavor][tag]),
+                    "jet_denominator_no_uu": int(table["counts"]["n_jets"][flavor]),
                     "efficiency": efficiency,
-                    "nominal_count": nominal_counts[tag],
-                    "nominal_efficiency": nominal,
+                    "nominal_count": int(nominal["counts"]["jet_tag_counts"][flavor][tag]),
+                    "nominal_efficiency": nominal_efficiency,
                     "relative_shift_percent": (
-                        100.0 * (efficiency - nominal) / nominal if nominal else float("nan")
+                        100.0 * (efficiency - nominal_efficiency) / nominal_efficiency
+                        if nominal_efficiency else float("nan")
                     ),
                 })
     return rows, migrations
 
 
-def calculate_double(arrays):
-    pair_labels = list(cat.PAIR_LABELS)
-    pair_lookup = cat.pair_lookup()
-    pair_index = {pair: index for index, pair in enumerate(pair_labels)}
+def calculate_double(arrays, tables):
+    pair_lookup = _pair_lookup(tuple(TAG_INDEX), _pair_labels())
     pairs_by_strength = {}
     for strength in STRENGTHS:
-        tags = cat.assign_tags(*arrays[strength])
+        tags = _assign_tag_indices(*arrays[strength])
         pairs_by_strength[strength] = pair_lookup[tags[:, 0], tags[:, 1]]
-    masks = {
-        "b": arrays["gen"] == 5,
-        "c": arrays["gen"] == 4,
-        "uds": (arrays["gen"] != 5) & (arrays["gen"] != 4),
-    }
+    nominal = tables[0]
     rows, migrations = [], []
-    for flavor, mask in masks.items():
+    for flavor, mask in flavor_masks(arrays["gen"]).items():
         nominal_pairs = pairs_by_strength[0][mask]
-        nominal_valid = nominal_pairs >= 0
-        nominal_denominator = int(np.sum(nominal_valid))
-        nominal_counts = {
-            pair: int(np.sum(nominal_pairs == pair_index[pair])) for pair, _ in DOUBLE_TAGS
-        }
-        nominal_efficiencies = {
-            pair: count / nominal_denominator for pair, count in nominal_counts.items()
-        }
         for strength in STRENGTHS:
+            table = tables[strength]
             pairs = pairs_by_strength[strength][mask]
-            valid = pairs >= 0
-            denominator = int(np.sum(valid))
+            denominator = int(table["counts"]["n_events"][flavor])
             migrations.append({
-                "flavor": flavor,
+                "flavor": FLAVOR_LABELS[flavor],
                 "smearing_strength_percent": strength,
                 "selected_events": len(pairs),
                 "tagged_events": denominator,
@@ -271,21 +248,21 @@ def calculate_double(arrays):
                 ),
             })
             for pair, label in DOUBLE_TAGS:
-                count = int(np.sum(pairs == pair_index[pair]))
-                efficiency = count / denominator
-                nominal = nominal_efficiencies[pair]
+                efficiency = table["pair_prob"][flavor][pair]
+                nominal_efficiency = nominal["pair_prob"][flavor][pair]
                 rows.append({
-                    "flavor": flavor,
+                    "flavor": FLAVOR_LABELS[flavor],
                     "pair": pair,
                     "display_label": label,
                     "smearing_strength_percent": strength,
-                    "count": count,
+                    "count": int(table["counts"]["pair_counts"][flavor][pair]),
                     "tagged_event_denominator": denominator,
                     "efficiency": efficiency,
-                    "nominal_count": nominal_counts[pair],
-                    "nominal_efficiency": nominal,
+                    "nominal_count": int(nominal["counts"]["pair_counts"][flavor][pair]),
+                    "nominal_efficiency": nominal_efficiency,
                     "relative_shift_percent": (
-                        100.0 * (efficiency - nominal) / nominal if nominal else float("nan")
+                        100.0 * (efficiency - nominal_efficiency) / nominal_efficiency
+                        if nominal_efficiency else float("nan")
                     ),
                 })
     return rows, migrations
@@ -296,6 +273,38 @@ def write_csv(name, rows):
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
+
+
+def write_efficiency_json(name, tables):
+    """Efficiency (relative) and rho (absolute) shifts per strength for the Rb analysis."""
+    nominal = tables[0]
+    shifts, rho_shifts = {}, {}
+    for strength in DISPLAY_STRENGTHS:
+        table = tables[strength]
+        for flavor in FLAVOR_LABELS:
+            for tag in TAGS:
+                value, nom = table["eps"][flavor][tag], nominal["eps"][flavor][tag]
+                shifts.setdefault(str(strength), {}).setdefault(flavor, {})[tag] = {
+                    "nominal": nom,
+                    "varied": value,
+                    "relative_shift": (value - nom) / nom if nom else None,
+                }
+            for pair, _ in DOUBLE_TAGS:
+                value, nom = table["rho"][flavor][pair], nominal["rho"][flavor][pair]
+                rho_shifts.setdefault(str(strength), {}).setdefault(flavor, {})[pair] = {
+                    "nominal": nom,
+                    "varied": value,
+                    "absolute_shift": value - nom if value is not None and nom is not None else None,
+                }
+    output = {
+        "description": "Single-jet tag efficiencies and hemisphere correlations after "
+                       "tracking smearing, keyed by smearing strength [%] -> flavor -> tag/pair.",
+        "smearing_parameters": {str(k): v for k, v in SMEARING_PARAMETERS.items() if k != 0},
+        "shifts": shifts,
+        "rho_shifts": rho_shifts,
+    }
+    with (OUT / name).open("w") as handle:
+        json.dump(output, handle, indent=2)
 
 
 def parameter_rows():
@@ -419,8 +428,12 @@ def main():
                         help="Directory containing nominal MC score files")
     parser.add_argument("--stress-score-dir", type=Path, required=True,
                         help="Directory containing 100pct, 200pct, and 300pct folders")
-    parser.add_argument("--thrust-script", type=Path, required=True,
-                        help="Existing project thrust.py containing add_thrust_variables")
+    parser.add_argument("--objectselection", type=Path,
+                        default=REPO_DIR / "analysis/selections/selection_jets.json",
+                        help="Jet selection used by the Rb analysis")
+    parser.add_argument("--eventselection", type=Path,
+                        default=REPO_DIR / "analysis/selections/selection.json",
+                        help="Event selection used by the Rb analysis")
     parser.add_argument("--output-dir", type=Path, required=True,
                         help="Directory for CSV tables and plots")
     parser.add_argument("--tree", default="events",
@@ -435,12 +448,13 @@ def main():
         f"{args.limit_files}-file preview" if args.limit_files else "full-sample"
     )
     OUT.mkdir(parents=True, exist_ok=True)
-    thrust_module = load_thrust_module(args.thrust_script.resolve())
-    arrays, audits = read_selected_arrays(args, thrust_module)
-    single, single_migration = calculate_single(arrays)
-    double, double_migration = calculate_double(arrays)
+    arrays, audits = read_selected_arrays(args)
+    tables = efficiency_tables(arrays)
+    single, single_migration = calculate_single(arrays, tables)
+    double, double_migration = calculate_double(arrays, tables)
     write_csv("selection_audit_by_file.csv", audits)
     write_csv("single_tag_efficiency_stress_scan.csv", single)
+    write_efficiency_json("tracking_efficiency_shifts.json", tables)
     write_csv("single_tag_migration_stress_scan.csv", single_migration)
     write_csv("double_tag_efficiency_stress_scan.csv", double)
     write_csv("double_tag_migration_stress_scan.csv", double_migration)
