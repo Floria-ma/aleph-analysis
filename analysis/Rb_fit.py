@@ -408,6 +408,20 @@ class RbFitResult:
             out["minuit"] = self.minuit
         return out
 
+    def parameters_dict(self):
+        """Fitted value, HESSE error and MINOS errors (if available) of every fit parameter."""
+        out = {}
+        for name in self.minuit.parameters:
+            merror = self.minuit.merrors[name] if name in self.minuit.merrors else None
+            out[name] = {
+                "value": float(self.minuit.values[name]),
+                "error": float(self.minuit.errors[name]),
+                "minos_down": float(merror.lower) if merror is not None else None,
+                "minos_up": float(merror.upper) if merror is not None else None,
+                "fixed": bool(self.minuit.fixed[name]),
+            }
+        return out
+
     def summary(self):
         lines = [
             f"=== {self.label} ===",

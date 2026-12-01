@@ -918,11 +918,17 @@ def run_analysis(args):
         )
         print()
         print_tracking_systematic_report(tracking_systematic)
-
+    # save the results and the MC parameter values to a json file if asked
     if args.output_json is not None:
         output = {
             "nominal": nominal_result.as_dict(include_minuit=False),
+            "fitted_parameters": nominal_result.parameters_dict(),
             "observed_counts": metadata["observed_counts"],
+            "mc_eps": metadata["eps"],
+            "mc_eps_uncertainty": metadata["eps_uncertainty"],
+            "mc_eps_boot_unc": metadata["eps_boot_unc"],
+            "mc_rho": metadata["rho"],
+            "mc_rho_boot_unc": metadata["rho_boot_unc"],
             "fixed_e": rb_inputs["fixed_e"],
             "fixed_rho": {str(key): value for key, value in rb_inputs["fixed_rho"].items()},
             "mc_uncertainty": mc_uncertainty,
