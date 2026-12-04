@@ -33,6 +33,12 @@ from analysis.correlation_systematics import plot_impact_summary
 
 
 RB_REQUIRED_BRANCHES = [
+    "Jets_pt",
+    "Jets_py",
+    "Jets_pz",
+    "Jets_e",
+    "Jets_theta",
+    "Event_dmerge2",
     "Jets_px",
     "Jets_score_isB",
     "Jets_score_isC",
@@ -175,6 +181,7 @@ def build_branches_to_read(
     if add_thrust:
         branches += [
             "Event_njets",
+            "Event_costhrust",
             "Jets_px",
             "Jets_py",
             "Jets_pz",
@@ -995,7 +1002,7 @@ def parse_args():
     parser.add_argument("--skip_minos_for_variations", action="store_true")
     parser.add_argument("--correlation_systematic", action="store_true",
                         help="Compute the data/MC hemisphere-correlation systematic on Rb")
-    parser.add_argument("--correlation_variables", default=["jet_momentum", "cos_theta_thrust"],
+    parser.add_argument("--correlation_variables", default=["jet_momentum", "cos_theta_thrust","phi_thrust", "y3"],
                         nargs="+")
     parser.add_argument("--correlation_nbins", default=None, type=int)
     parser.add_argument("--correlation_plotdir", default=None,

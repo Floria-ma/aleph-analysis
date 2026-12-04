@@ -34,13 +34,13 @@ def make_command(samples, settings, plot_correlation_histograms=False):
         "data": samples.get("data"),
         "objectselection": ["selections/selection_jets.json"],
         "eventselection": "selections/selection.json",
-        "observed": "data",
+        "observed": "asimov",
         "year": "1994",
         "xsections": "cross-sections/cross_sections.json",
         "merge": "merging/merging.json",
         "external_variables": (
             "/eos/user/l/llambrec/aleph-data/model_output_scores/"
-            "output_scores_model_20260305_withnewks_withdedx_masked_standardized"
+            "output_scores_model_20260305_withnewks_standardized"
         ),
     }
 
@@ -86,7 +86,7 @@ if __name__ == "__main__":
     print(f"Read sample list: {args.samples}.")
     print(json.dumps(samples, indent=2))
 
-    config = {"nominal": {}}
+    config = {"asimov": {}}
     if args.config is not None:
         config = {}
         for configfile in args.config:

@@ -27,6 +27,7 @@ cross-check.
 
 import itertools
 import os
+import warnings
 from typing import NamedTuple
 
 import numpy as np
@@ -34,7 +35,7 @@ import awkward as ak
 
 from analysis.categorization import TAG_LABELS, TAG_INDEX, _assign_tag_indices, _weights_for_mask
 from analysis.Rb_fit import TAG_ORDER, FLAVORS, iter_fit_pairs, canonical_category
-from analysis.Rb_fit import build_fixed_rho, run_rb_fit, rb_shift, quadrature, get_rb_value
+from analysis.Rb_fit import build_fixed_rho, run_rb_fit, rb_shift, quadrature, get_rb_value, rho_variation
 
 # Soft-tag flavor isolation for the data, as per-jet cuts on the (B, C, UDG)
 # scores; an event enters a soft-tag sample if both jets pass. The samples may
@@ -126,7 +127,7 @@ VARIABLES = {
         lambda s: ak.to_numpy(s["Event_thrust_phi"])),
     "y3": _event_level_variable(
         lambda s: ak.to_numpy(s["Event_dmerge2"] / np.square(91.2))),
-    "cos_theta": _cos_theta_variable,
+   # "cos_theta": _cos_theta_variable,
 }
 # cos_theta (per jet) is left out: in two-jet events it duplicates cos_theta_thrust,
 # so adding both in quadrature would double-count the polar-angle effect.
@@ -140,7 +141,7 @@ BIN_CONFIG = {
     "cos_theta_thrust": {"nbins": 8, "outlier_quantile": 0.0},
     "phi_thrust": {"nbins": 8, "outlier_quantile": 0.0},
     "y3": {"nbins": 8, "outlier_quantile": 0.0},
-    "cos_theta": {"nbins": 8, "outlier_quantile": 0.0},
+   # "cos_theta": {"nbins": 8, "outlier_quantile": 0.0},
 }
 
 AXIS_TITLES = {
@@ -148,7 +149,7 @@ AXIS_TITLES = {
     "cos_theta_thrust": (r"$\cos\theta_{\mathrm{thrust}}$", None),
     "phi_thrust": (r"$\phi_{\mathrm{thrust}}$", "rad"),
     "y3": (r"$y_3$", None),
-    "cos_theta": (r"$\cos\theta$", None),
+   # "cos_theta": (r"$\cos\theta$", None),
 }
 
 
@@ -486,29 +487,57 @@ def compute_correlation_results(
     return results
 
 
-def compute_rho_impacts(nominal_result, rb_inputs, Rc=0.172, step=0.01):
+def _nominal_start_values(nominal_result):
+    """Fitted parameter values of the nominal fit, used to start the refits there."""
+    minuit = nominal_result.minuit
+    return {name: float(minuit.values[name]) for name in minuit.parameters}
+
+
+def _warn_if_invalid(result):
+    if not result.minuit.valid:
+        warnings.warn(f"Rb fit '{result.label}' did not converge "
+                      f"(edm = {result.minuit.fmin.edm:.3g}); its delta_Rb is unreliable")
+
+
+def compute_rho_impacts(nominal_result, rb_inputs, rho_unc, Rc=0.172):
     """
     Impact of each fitted rho entry on Rb, I_f^{I,J} = (dRb/Rb) / drho_f^{I,J}
-    (mutually-exclusive-tags paper, Section 6.3): one refit per entry of
-    rb_inputs["fixed_rho"], with only that entry shifted by +step.
+    (mutually-exclusive-tags paper, Section 6.3): two refits per entry of
+    rb_inputs["fixed_rho"], with only that entry shifted by +-1 sigma
+    (rho_unc[flavor][pair], the bootstrap uncertainty), started from the nominal
+    fit values; I = (Rb_up - Rb_down) / (2 sigma Rb). Entries with no sigma are skipped.
     Returns {flavor: {pair: impact}}.
     """
     rb_nominal = get_rb_value(nominal_result)
-    impacts = {}
-    for key in rb_inputs["fixed_rho"]:
+    start_values = _nominal_start_values(nominal_result)
+    fixed_rho = rb_inputs["fixed_rho"]
+    sigmas = {}
+    for key in fixed_rho:
         flavor, tag1, tag2 = key
-        varied = dict(rb_inputs["fixed_rho"])
-        varied[key] += step
-        result = run_rb_fit(
-            events=rb_inputs["events"],
-            fixed_e=rb_inputs["fixed_e"],
-            fixed_rho=varied,
-            label=f"rho_impact_{flavor}_{tag1}{tag2}",
-            Rc=Rc,
-            do_minos=False,
-        )
+        sigma = rho_unc.get(flavor, {}).get(canonical_category(tag1, tag2))
+        if sigma:
+            sigmas[key] = sigma
+    fixed_rho_up = {key: fixed_rho[key] + s for key, s in sigmas.items()}
+    fixed_rho_down = {key: fixed_rho[key] - s for key, s in sigmas.items()}
+
+    impacts = {}
+    for key, sigma in sigmas.items():
+        flavor, tag1, tag2 = key
+        rb_varied = {}
+        for direction in ("up", "down"):
+            result = run_rb_fit(
+                events=rb_inputs["events"],
+                fixed_e=rb_inputs["fixed_e"],
+                fixed_rho=rho_variation(fixed_rho, fixed_rho_up, fixed_rho_down, key, direction),
+                label=f"rho_impact_{flavor}_{tag1}{tag2}_{direction}",
+                Rc=Rc,
+                start_values=start_values,
+                do_minos=False,
+            )
+            _warn_if_invalid(result)
+            rb_varied[direction] = get_rb_value(result)
         impacts.setdefault(flavor, {})[canonical_category(tag1, tag2)] = (
-            rb_shift(nominal_result, result) / rb_nominal / step)
+            (rb_varied["up"] - rb_varied["down"]) / (2 * sigma) / rb_nominal)
     return impacts
 
 
@@ -548,7 +577,7 @@ def run_correlation_systematic(
         )
 
     rb_nominal = get_rb_value(nominal_result)
-    impacts = compute_rho_impacts(nominal_result, rb_inputs, Rc=Rc)
+    impacts = compute_rho_impacts(nominal_result, rb_inputs, metadata["rho_boot_unc"], Rc=Rc)
 
     # impact method: per-entry contributions Rb * I * delta_rho, summed linearly per variable
     contributions_by_variable = {}
@@ -581,8 +610,10 @@ def run_correlation_systematic(
             fixed_rho=build_fixed_rho(varied_rho),
             label=f"rho_datamc_{variable}",
             Rc=Rc,
+            start_values=_nominal_start_values(nominal_result),
             do_minos=do_minos,
         )
+        _warn_if_invalid(result)
         delta_rb_refit_by_variable[variable] = rb_shift(nominal_result, result)
 
     def _per_variable(key):
